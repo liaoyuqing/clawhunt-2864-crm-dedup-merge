@@ -1,0 +1,51 @@
+# 验收条款逐条取证（ClawHunt pid=2864，AC×命令×实际输出×结论）
+# 运行环境：Python 3.11 + FastAPI + SQLAlchemy 2 + Alembic + PostgreSQL 16.16（pgvector 0.8.7，pg_trgm 1.6）
+
+## AC1 5 条查重规则各有命中与不命中用例，pytest 通过
+命令: python -m pytest tests/test_dedup_rules.py -q
+实际输出:
+  ..............                                                           [100%]
+  14 passed, 1 warning in 41.70s
+证据: evidence/ac1-dedup-rules.log
+结论: 通过。5 条规则各有命中与不命中用例：mobile 100 / wechat_unionid 100 / email 90 / same_company_same_name 80 / similar_company_name 60。
+
+## AC2 被合并记录有手机号、主记录手机号为空时，合并后主记录拿到该手机号且未触发唯一索引错误（测试断言）
+命令: python -m pytest tests/test_merge_mobile.py -q
+实际输出:
+  ..                                                                       [100%]
+  2 passed, 1 warning in 12.34s
+证据: evidence/ac2-merge-mobile.log
+结论: 通过。test_merge_moves_mobile_to_empty_master 断言主记录 mobile 变为被合并记录值、被合并记录四条唯一字段清空；test_partial_unique_index_is_still_enforced_after_merge 断言合并后同手机号再次写入仍触发 IntegrityError，证明迁移未破坏部分唯一索引。
+
+## AC3 双方 unionid 不同时返回 409，两条记录均未改动（测试断言）
+命令: python -m pytest tests/test_merge_wechat_conflict.py -q
+实际输出:
+  ..                                                                       [100%]
+  2 passed, 1 warning in 11.00s
+证据: evidence/ac3-wechat-conflict.log
+结论: 通过。test_different_unionids_return_409_and_leave_both_rows_unchanged 断言响应 409、detail.code=CRM_MERGE_WECHAT_CONFLICT，且合并前后主记录/被合并记录逐字段快照完全一致；另一用例断言单方绑定时主记录继承绑定与 wechat_bound_at。
+
+## AC4 合并后被合并联系人的互动全部出现在主记录名下（测试断言）
+命令: python -m pytest tests/test_merge_interactions.py -q
+实际输出:
+  .                                                                        [100%]
+  1 passed, 1 warning in 13.14s
+证据: evidence/ac4-merge-interactions.log
+结论: 通过。断言 3 条被合并互动 + 2 条被合并线索迁入主记录（主记录互动数 4、线索数 2，被合并记录归零），并核对接口返回项全部挂在主记录名下。
+
+## 全量回归
+命令: python -m pytest -q
+实际输出:
+  ................................                                         [100%]
+  32 passed, 1 warning in 83.49s (0:01:23)
+证据: evidence/pytest-2864.log
+结论: 通过。32 个用例全部通过，无失败、无错误。
+
+## Alembic 迁移可前可后
+命令: python -m alembic downgrade base; python -m alembic upgrade head; python -m alembic current
+实际输出:
+  INFO  [alembic.runtime.migration] Running downgrade 0001 -> , Initial CRM contact dedup schema.
+  INFO  [alembic.runtime.migration] Running upgrade  -> 0001, Initial CRM contact dedup schema.
+  0001 (head)
+证据: evidence/alembic-2864.log
+结论: 通过。三段命令退出码均为 0，版本表在 0001 (head)。
